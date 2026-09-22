@@ -1,0 +1,20 @@
+{
+  "name": "linkedin-agent",
+  "version": "1.0.0",
+  "description": "Daily AI-news commentary posts to LinkedIn, drafted by Claude and published via LinkedIn's official API.",
+  "main": "post.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "oauth-setup": "node oauth-setup.js",
+    "post": "node post.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.32.1",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.1",
+    "rss-parser": "^3.13.0"
+  }
+}
