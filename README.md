@@ -1,103 +1,47 @@
 # LinkedIn Agent
 
-Posts once a day to your personal LinkedIn feed: pulls recent AI news, has Claude pick
-the most interesting story and write a commentary post in your voice, and publishes it
-through LinkedIn's official API — no browser automation, no scraping, fully within
-LinkedIn's terms.
+An AI agent that writes and publishes to LinkedIn on its own, every weekday, through LinkedIn's official API. Built with Claude and running in production since September 2026, with 160+ posts and carousels published so far.
 
-**What this does NOT do**, on purpose: auto-follow, auto-connect, auto-like, or
-auto-comment on other people's posts. That kind of engagement automation is what
-actually gets LinkedIn accounts restricted, and it wasn't part of the ask. Growing
-followers still depends on the posts themselves landing with people — this handles the
-"show up every day with something to say" part, not the audience-building itself.
+No scraping, no browser automation, and no engagement automation (auto-liking, auto-commenting, auto-following). It publishes content and that's all.
 
-## ⚠️ Security note
+## What it posts
 
-`state.json` holds your live LinkedIn access/refresh tokens once you run setup. It is
-**not** in `.gitignore` on purpose — the daily workflow needs it committed so it
-persists between runs. This means **the GitHub repo you push this to must be
-private**. Never make it public.
+| Day | Format | Source |
+|---|---|---|
+| Mon | AI news, read for how AI gets built, deployed and sold | RSS feeds (TechCrunch, Wired, The Verge, Bloomberg, CNBC...) |
+| Tue | "How I built it" carousel | `build-log.md` |
+| Wed | "Agents 101": one concept explained plainly | Topic list in `voice.js` |
+| Thu | "Agents 101" carousel | Topic list in `voice.js` |
+| Fri | Build story | `build-log.md` |
 
-## 1. Create a LinkedIn Developer app
+## How it works
 
-LinkedIn requires every API app to be linked to a Company Page, even though this app
-will only ever post as *you*, personally.
-
-1. If you don't have one, create a LinkedIn Company Page (Work icon → Create a Company
-   Page — a placeholder page, e.g. named after yourself, is fine).
-2. Go to [linkedin.com/developers/apps](https://www.linkedin.com/developers/apps) →
-   Create app. Link it to that company page, upload a logo (required), verify the app
-   when prompted.
-3. In the app's **Products** tab, add:
-   - **Sign In with LinkedIn using OpenID Connect**
-   - **Share on LinkedIn** (this grants the `w_member_social` scope — self-serve, no
-     approval wait)
-4. In the app's **Auth** tab, add `http://localhost:3000/callback` under "Authorized
-   redirect URLs for your app". Copy the **Client ID** and **Client Secret**.
-
-## 2. Local one-time authorization
-
-```bash
-cp .env.example .env
+```
+GitHub Actions (cron, weekdays)
+   └─ post.js / post-carousel.js
+        ├─ pick material: news feeds, the build log, or the Agents 101 list
+        ├─ Claude drafts using forced tool use, so the output is structured
+        ├─ voice.js checks the draft for robotic-writing patterns
+        │     └─ if it finds any, Claude rewrites with each problem named (up to 3 tries)
+        ├─ carousels: pdfkit renders 8 slides at 1080×1350
+        ├─ LinkedIn Posts API, plus the Documents API for carousels
+        └─ state.json records what was posted, committed back to the repo
 ```
 
-Fill in `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, and your `ANTHROPIC_API_KEY`.
+## Things worth looking at
 
-```bash
-npm install
-npm run oauth-setup
-```
+- **`voice.js`: the style checker.** Detects em dashes, stock phrases, the "it isn't X, it's Y" construction, runs of one-line paragraphs and more. Failing drafts go back to the model with specific feedback instead of a vague "sound more human".
+- **`build-log.md`: the truth source.** Build-in-public posts may only use facts from this file. The prompt forbids inventing metrics, results or lessons.
+- **`post-carousel.js`: the carousel renderer.** Claude plans the slides, and pdfkit renders a themed PDF with progress dots, highlighted phrases, a cheat-sheet slide and an A/B "your turn" slide.
+- **`check-token.js`: the expiry watchdog.** LinkedIn doesn't issue refresh tokens to self-serve apps, so access expires about every 60 days. A weekly workflow opens a GitHub issue 21 days before it does.
+- **The LinkedIn version header.** The API rejects the current month's version until it goes live, so the agent computes the previous month instead.
 
-It prints a LinkedIn authorization URL — open it, log in, approve. It writes
-`state.json` with your access token, refresh token (if LinkedIn issues one), and your
-person URN.
+## Running your own
 
-Test a single post right away:
+1. Create a LinkedIn developer app with **Sign In with LinkedIn (OpenID Connect)** and **Share on LinkedIn**, and add `http://localhost:3000/callback` as a redirect URL.
+2. `cp .env.example .env` and fill in your keys.
+3. `npm install`, then `node oauth-setup.js` to authorize. This writes `state.json`.
+4. Try it without publishing: `node post.js --dry-run` or `node post-carousel.js --dry-run`.
+5. To run on a schedule, push to a **private** repo (`state.json` holds your access token), add your keys as Actions secrets, and the workflows in `.github/workflows` take it from there.
 
-```bash
-npm run post
-```
-
-Check your LinkedIn profile — you should see a new post.
-
-## 3. Push to a private GitHub repo
-
-```bash
-git init
-git add .
-git commit -m "Initial commit"
-```
-
-Create a **private** repo on GitHub and push this to it (`gh repo create` or via the
-website). Confirm `state.json` is actually tracked (`git ls-files | grep state.json`)
-— it should be, since it's intentionally not gitignored.
-
-## 4. Add secrets and enable the schedule
-
-In the repo's Settings → Secrets and variables → Actions, add:
-- `LINKEDIN_CLIENT_ID`
-- `LINKEDIN_CLIENT_SECRET`
-- `ANTHROPIC_API_KEY`
-- `PERSONA` (optional — a sentence describing your voice/angle; see `.env.example`)
-
-The workflow at `.github/workflows/daily-post.yml` runs once a day (14:00 UTC by
-default — edit the cron line to change the time) and commits the updated
-`state.json` back to the repo after each run. You can also trigger it manually from
-the Actions tab ("Run workflow") to test before waiting for the schedule.
-
-## Token expiry
-
-LinkedIn access tokens last 60 days. If a refresh token was issued, `post.js` renews
-it automatically. If not (or if the refresh token itself expires), the workflow will
-fail with a clear error in the Actions log — rerun `npm run oauth-setup` locally,
-then commit and push the new `state.json`.
-
-## Tuning
-
-- `PERSONA` (env var / GitHub secret) controls the voice — edit it to match how you
-  actually want to sound.
-- News sources are TechCrunch AI, VentureBeat AI, and The Verge AI (`post.js`,
-  `FEEDS` array) — add or swap RSS feeds there.
-- Posting time: edit the `cron` line in the workflow file.
-- Already-posted stories are tracked in `state.json` (`postedLinks`) so the same news
-  item won't get posted twice.
+Edit `build-log.md` with your own real build history, and `AGENT_PERSONA` in `voice.js` with your own angle.
